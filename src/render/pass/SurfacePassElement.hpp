@@ -77,7 +77,12 @@ class CSurfacePassElement : public IPassElement {
 
     CBox        getTexBox();
 
+    // false if nothing behind the surface can be seen
+    bool needsBlur();
+
   private:
+    bool coveredByOpaqueRegion();
+
     bool m_texBoxCached = false;
     CBox m_cachedTexBox = {};
 };

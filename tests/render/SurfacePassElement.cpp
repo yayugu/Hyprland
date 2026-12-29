@@ -301,6 +301,46 @@ TEST_F(CSurfacePassElementTest, VisibleRegionUsesRoundedTextureOriginOnOffsetMon
     EXPECT_EQ(visible.getExtents(), CBox(10, 10, 22, 22));
 }
 
+TEST_F(CSurfacePassElementTest, OpaqueRegionCoveringTheSurfacePreventsBlur) {
+    m_texture->m_opaque = false;
+
+    for (const auto scale : {1.F, 1.25F, 2.F}) {
+        for (const int bufferScale : {1, 2}) {
+            SCOPED_TRACE(::testing::Message() << scale << ", " << bufferScale);
+            m_monitor->m_scale          = scale;
+            m_surface->m_current.scale  = bufferScale;
+            m_surface->m_current.opaque = CBox{0, 0, 100, 80};
+            auto renderData             = data();
+            renderData.pos              = {};
+            renderData.blur             = true;
+            EXPECT_FALSE(CSurfacePassElement{renderData}.needsLiveBlur(m_ctx));
+
+            // a single translucent row is enough to see what's behind
+            m_surface->m_current.opaque = CBox{0, 0, 100, 79};
+            EXPECT_TRUE(CSurfacePassElement{renderData}.needsLiveBlur(m_ctx));
+        }
+    }
+}
+
+TEST_F(CSurfacePassElementTest, OpaqueRegionDoesNotPreventBlurWhenTranslucentOrMismatched) {
+    m_texture->m_opaque = false;
+    auto renderData     = data();
+    renderData.pos      = {};
+    renderData.blur     = true;
+
+    for (auto channel : {&renderData.alpha, &renderData.fadeAlpha, &m_hlSurface->m_alphaModifier, &m_hlSurface->m_overallOpacity}) {
+        *channel = 0.5F;
+        EXPECT_TRUE(CSurfacePassElement{renderData}.needsLiveBlur(m_ctx));
+        *channel = 1.F;
+    }
+    EXPECT_FALSE(CSurfacePassElement{renderData}.needsLiveBlur(m_ctx));
+
+    m_surface->m_current.size = {90, 80};
+    renderData.w              = 100;
+    CSurfacePassElement mismatched{renderData};
+    EXPECT_TRUE(mismatched.needsLiveBlur(m_ctx));
+}
+
 TEST(SurfacePassElement, EmptySurfaceDoesNotRequireMonitorForOpaqueRegion) {
     Render::CRenderContext ctx;
     CSurfacePassElement    element{CSurfacePassElement::SRenderData{

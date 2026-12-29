@@ -81,11 +81,35 @@ CBox CSurfacePassElement::getTexBox() {
     return m_cachedTexBox;
 }
 
-bool CSurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
+bool CSurfacePassElement::needsBlur() {
+    if (!m_data.blur)
+        return false;
+
     auto        PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
 
     const float ALPHA = m_data.alpha * m_data.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier * PSURFACE->m_overallOpacity : 1.F);
-    const bool  BLUR  = m_data.blur && (!m_data.texture || !m_data.texture->m_opaque || ALPHA < 1.F);
+
+    if (!m_data.texture || ALPHA < 1.F)
+        return true;
+
+    return !m_data.texture->m_opaque && !coveredByOpaqueRegion();
+}
+
+bool CSurfacePassElement::coveredByOpaqueRegion() {
+    if (!m_data.surface || !m_data.pMonitor)
+        return false;
+
+    // the surface has to fill the box it's drawn in, otherwise the region doesn't cover it
+    const auto& SIZE  = m_data.surface->m_current.size;
+    const auto  SCALE = m_data.pMonitor->m_scale;
+    if ((SIZE * SCALE).round() != getTexBox().scale(SCALE).round().size())
+        return false;
+
+    return CRegion{CBox{{}, SIZE}}.subtract(m_data.surface->m_current.opaque).empty();
+}
+
+bool CSurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
+    const bool BLUR = needsBlur();
 
     if (!m_data.pLS && !m_data.pWindow)
         return BLUR;
@@ -99,10 +123,7 @@ bool CSurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
 }
 
 bool CSurfacePassElement::needsPrecomputeBlur(Render::CRenderContext& ctx) {
-    auto        PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
-
-    const float ALPHA = m_data.alpha * m_data.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier * PSURFACE->m_overallOpacity : 1.F);
-    const bool  BLUR  = m_data.blur && (!m_data.texture || !m_data.texture->m_opaque || ALPHA < 1.F);
+    const bool BLUR = needsBlur();
 
     if (!m_data.pLS && !m_data.pWindow)
         return BLUR;
